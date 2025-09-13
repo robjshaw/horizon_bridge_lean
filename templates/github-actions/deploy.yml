@@ -1,0 +1,282 @@
+name: Deploy to Shopify
+
+on:
+  push:
+    branches: [ main, staging ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Deployment environment'
+        required: true
+        default: 'development'
+        type: choice
+        options:
+        - development
+        - staging
+        - production
+
+env:
+  NODE_VERSION: '18.x'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    
+    outputs:
+      components-processed: ${{ steps.build.outputs.components-processed }}
+      build-success: ${{ steps.build.outputs.success }}
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+        cache: 'npm'
+        
+    - name: Install dependencies
+      run: npm ci
+      
+    - name: Build theme
+      id: build
+      run: |
+        npm run build
+        echo "success=true" >> $GITHUB_OUTPUT
+        # Count processed components (approximate)
+        components=$(find dist -name "*.liquid" | wc -l)
+        echo "components-processed=$components" >> $GITHUB_OUTPUT
+        
+    - name: Upload build artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: theme-build
+        path: dist/
+        retention-days: 30
+
+  test:
+    runs-on: ubuntu-latest
+    needs: build
+    if: needs.build.outputs.build-success == 'true'
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+        cache: 'npm'
+        
+    - name: Install dependencies
+      run: npm ci
+      
+    - name: Download build artifacts
+      uses: actions/download-artifact@v4
+      with:
+        name: theme-build
+        path: dist/
+        
+    - name: Run tests
+      run: |
+        # Add your test commands here
+        npm test
+        
+    - name: Validate theme structure
+      run: |
+        # Check required Shopify theme files
+        test -f dist/config/settings_schema.json
+        test -d dist/templates
+        test -d dist/sections || test -d dist/snippets
+        echo "✅ Theme structure validation passed"
+
+  deploy-development:
+    runs-on: ubuntu-latest
+    needs: [build, test]
+    if: |
+      github.ref == 'refs/heads/main' || 
+      github.event_name == 'workflow_dispatch' && 
+      github.event.inputs.environment == 'development'
+    
+    environment:
+      name: development
+      url: ${{ vars.SHOPIFY_DEVELOPMENT_URL }}
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+        cache: 'npm'
+        
+    - name: Install Shopify CLI
+      run: |
+        curl -fsSL https://github.com/Shopify/shopify-cli/releases/latest/download/install.sh | bash
+        echo "$HOME/.shopify/bin" >> $GITHUB_PATH
+        
+    - name: Download build artifacts
+      uses: actions/download-artifact@v4
+      with:
+        name: theme-build
+        path: dist/
+        
+    - name: Deploy to Development
+      run: |
+        cd dist
+        shopify theme push \
+          --store=${{ secrets.SHOPIFY_STORE }} \
+          --theme=${{ vars.DEVELOPMENT_THEME_ID || 'development' }} \
+          --password=${{ secrets.SHOPIFY_PASSWORD }} \
+          --force
+      env:
+        SHOPIFY_CLI_THEME_TOKEN: ${{ secrets.SHOPIFY_CLI_THEME_TOKEN }}
+
+  deploy-staging:
+    runs-on: ubuntu-latest
+    needs: [build, test]
+    if: |
+      github.ref == 'refs/heads/staging' || 
+      github.event_name == 'workflow_dispatch' && 
+      github.event.inputs.environment == 'staging'
+    
+    environment:
+      name: staging
+      url: ${{ vars.SHOPIFY_STAGING_URL }}
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+        cache: 'npm'
+        
+    - name: Install Shopify CLI
+      run: |
+        curl -fsSL https://github.com/Shopify/shopify-cli/releases/latest/download/install.sh | bash
+        echo "$HOME/.shopify/bin" >> $GITHUB_PATH
+        
+    - name: Download build artifacts
+      uses: actions/download-artifact@v4
+      with:
+        name: theme-build
+        path: dist/
+        
+    - name: Create backup
+      run: |
+        mkdir -p backups
+        cd backups
+        shopify theme pull \
+          --store=${{ secrets.SHOPIFY_STORE }} \
+          --theme=${{ vars.STAGING_THEME_ID }} \
+          --password=${{ secrets.SHOPIFY_PASSWORD }}
+      env:
+        SHOPIFY_CLI_THEME_TOKEN: ${{ secrets.SHOPIFY_CLI_THEME_TOKEN }}
+      continue-on-error: true
+        
+    - name: Deploy to Staging
+      run: |
+        cd dist
+        shopify theme push \
+          --store=${{ secrets.SHOPIFY_STORE }} \
+          --theme=${{ vars.STAGING_THEME_ID || 'staging' }} \
+          --password=${{ secrets.SHOPIFY_PASSWORD }} \
+          --force
+      env:
+        SHOPIFY_CLI_THEME_TOKEN: ${{ secrets.SHOPIFY_CLI_THEME_TOKEN }}
+
+  deploy-production:
+    runs-on: ubuntu-latest
+    needs: [build, test]
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'production'
+    
+    environment:
+      name: production
+      url: ${{ vars.SHOPIFY_PRODUCTION_URL }}
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+        cache: 'npm'
+        
+    - name: Install Shopify CLI
+      run: |
+        curl -fsSL https://github.com/Shopify/shopify-cli/releases/latest/download/install.sh | bash
+        echo "$HOME/.shopify/bin" >> $GITHUB_PATH
+        
+    - name: Download build artifacts
+      uses: actions/download-artifact@v4
+      with:
+        name: theme-build
+        path: dist/
+        
+    - name: Create production backup
+      run: |
+        timestamp=$(date +%Y%m%d-%H%M%S)
+        mkdir -p "backups/production-$timestamp"
+        cd "backups/production-$timestamp"
+        shopify theme pull \
+          --store=${{ secrets.SHOPIFY_STORE }} \
+          --theme=live \
+          --password=${{ secrets.SHOPIFY_PASSWORD }}
+        
+        # Archive backup
+        cd ../
+        tar -czf "production-backup-$timestamp.tar.gz" "production-$timestamp"
+      env:
+        SHOPIFY_CLI_THEME_TOKEN: ${{ secrets.SHOPIFY_CLI_THEME_TOKEN }}
+        
+    - name: Deploy to Production
+      run: |
+        cd dist
+        shopify theme push \
+          --store=${{ secrets.SHOPIFY_STORE }} \
+          --theme=live \
+          --password=${{ secrets.SHOPIFY_PASSWORD }} \
+          --force
+      env:
+        SHOPIFY_CLI_THEME_TOKEN: ${{ secrets.SHOPIFY_CLI_THEME_TOKEN }}
+        
+    - name: Upload production backup
+      uses: actions/upload-artifact@v4
+      with:
+        name: production-backup-${{ github.run_number }}
+        path: backups/production-backup-*.tar.gz
+        retention-days: 90
+
+  notify:
+    runs-on: ubuntu-latest
+    needs: [deploy-development, deploy-staging, deploy-production]
+    if: always()
+    
+    steps:
+    - name: Notify deployment result
+      run: |
+        if [[ "${{ needs.deploy-development.result }}" == "success" ]]; then
+          echo "✅ Development deployment successful"
+        fi
+        
+        if [[ "${{ needs.deploy-staging.result }}" == "success" ]]; then
+          echo "✅ Staging deployment successful"  
+        fi
+        
+        if [[ "${{ needs.deploy-production.result }}" == "success" ]]; then
+          echo "✅ Production deployment successful"
+        fi
+        
+        # Add webhook notifications here if needed
+        # curl -X POST ${{ secrets.SLACK_WEBHOOK_URL }} -d '{"text":"Deployment completed"}'

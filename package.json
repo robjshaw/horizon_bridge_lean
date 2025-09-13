@@ -1,0 +1,65 @@
+{
+  "name": "horizon-bridge-lean",
+  "version": "0.1.0",
+  "description": "CLI tool for building Shopify Horizon themes with JSX components",
+  "main": "dist/index.js",
+  "bin": {
+    "hzb": "dist/cli/index.js"
+  },
+  "scripts": {
+    "build": "tsc && chmod +x dist/cli/index.js",
+    "dev": "tsc --watch",
+    "start": "node dist/cli/index.js",
+    "test": "jest",
+    "lint": "eslint src/**/*.ts",
+    "format": "prettier --write src/**/*.ts"
+  },
+  "keywords": [
+    "shopify",
+    "horizon",
+    "jsx",
+    "react",
+    "cli",
+    "theme",
+    "liquid"
+  ],
+  "author": "Horizon Bridge Team",
+  "license": "MIT",
+  "dependencies": {
+    "@babel/generator": "^7.23.6",
+    "@babel/parser": "^7.23.6",
+    "@babel/traverse": "^7.23.6",
+    "@babel/types": "^7.23.6",
+    "chalk": "^5.3.0",
+    "chokidar": "^3.6.0",
+    "commander": "^11.1.0",
+    "cosmiconfig": "^8.3.6",
+    "express": "^4.21.2",
+    "fs-extra": "^11.1.1",
+    "glob": "^10.3.10",
+    "handlebars": "^4.7.8",
+    "inquirer": "^9.2.12",
+    "open": "^9.1.0",
+    "ora": "^7.0.1",
+    "pino": "^8.16.2",
+    "pino-pretty": "^10.2.3",
+    "ws": "^8.18.3"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.23",
+    "@types/fs-extra": "^11.0.4",
+    "@types/inquirer": "^9.0.7",
+    "@types/jest": "^29.5.8",
+    "@types/node": "^20.8.9",
+    "@types/ws": "^8.18.1",
+    "@typescript-eslint/eslint-plugin": "^6.9.1",
+    "@typescript-eslint/parser": "^6.9.1",
+    "eslint": "^8.52.0",
+    "jest": "^29.7.0",
+    "prettier": "^3.0.3",
+    "typescript": "^5.2.2"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
